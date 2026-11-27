@@ -8,12 +8,13 @@ const MAX_FILE = 20 * 1024 * 1024, MAX_IMG = 5 * 1024 * 1024, PER_PAGE = 12;
 const UP = path.join('data', 'uploads'); fs.mkdirSync(UP, { recursive: true });
 let db = { users: {}, posts: [] }; try { db = JSON.parse(fs.readFileSync('data/db.json', 'utf8')); } catch {}
 const save = () => fs.writeFileSync('data/db.json', JSON.stringify(db));
+const SEC = BASE.startsWith('https') ? '; Secure' : '';
 const sign = s => crypto.createHmac('sha256', SECRET).update(s).digest('hex').slice(0, 32);
 const roleOf = u => u.username.toLowerCase() === OWNER ? 'owner' : (u.role || 'member');
 const canUpload = r => r !== 'member';
 const cookies = req => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean).map(c => { const i = c.indexOf('='); return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))]; }));
 const me = req => { const [id, sig] = (cookies(req).sid || '').split('.'); const u = db.users[id]; return u && sig === sign(id) ? { ...u, role: roleOf(u) } : null; };
-const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => { res.writeHead(code, { 'Content-Type': type, ...extra }); res.end(type.startsWith('application/json') ? JSON.stringify(body) : body); };
+const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => { res.writeHead(code, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'self'; img-src 'self' https://cdn.discordapp.com data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'", ...extra }); res.end(type.startsWith('application/json') ? JSON.stringify(body) : body); };
 const avatar = u => u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : 'https://cdn.discordapp.com/embed/avatars/0.png';
 const pub = (p, u) => { const a = db.users[p.author] || { name: 'محذوف', username: '', id: '0' }; const vals = Object.values(p.r || {});
   return { id: p.id, title: p.title, desc: p.desc, cat: p.cat, cover: p.cover ? '/files/' + p.cover : null, big: !!p.link, size: p.size || 0, likes: vals.filter(v => v === 'like').length, dislikes: vals.filter(v => v === 'dislike').length, loves: vals.filter(v => v === 'love').length, downloads: p.downloads || 0, mine: u && p.r ? p.r[u.id] || null : null, author: { name: a.name, avatar: avatar(a), role: RANKS[roleOf(a.username ? a : { username: '' })] || RANKS.member } }; };
@@ -27,15 +28,15 @@ http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, BASE), p = url.pathname, u = me(req);
     if (p === '/auth/login') { const st = crypto.randomBytes(8).toString('hex');
-      return send(res, 302, '', 'text/plain', { Location: `https://discord.com/oauth2/authorize?client_id=${E.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(BASE + '/auth/callback')}&response_type=code&scope=identify&state=${st}`, 'Set-Cookie': `st=${st}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax` }); }
+      return send(res, 302, '', 'text/plain', { Location: `https://discord.com/oauth2/authorize?client_id=${E.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(BASE + '/auth/callback')}&response_type=code&scope=identify&state=${st}`, 'Set-Cookie': `st=${st}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax${SEC}` }); }
     if (p === '/auth/callback') {
       if (!url.searchParams.get('code') || url.searchParams.get('state') !== cookies(req).st) return send(res, 400, 'فشل تسجيل الدخول، جرّب مرة ثانية.', 'text/plain; charset=utf-8');
       const t = await (await fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: E.DISCORD_CLIENT_ID, client_secret: E.DISCORD_CLIENT_SECRET, grant_type: 'authorization_code', code: url.searchParams.get('code'), redirect_uri: BASE + '/auth/callback' }) })).json();
       if (!t.access_token) return send(res, 400, 'Discord رفض الطلب. تأكد من Client ID/Secret ورابط الرجوع.', 'text/plain; charset=utf-8');
       const d = await (await fetch('https://discord.com/api/users/@me', { headers: { Authorization: 'Bearer ' + t.access_token } })).json();
       db.users[d.id] = { ...(db.users[d.id] || {}), id: d.id, username: d.username, name: d.global_name || d.username, avatar: d.avatar }; save();
-      return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': `sid=${d.id}.${sign(d.id)}; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax` }); }
-    if (p === '/auth/logout') return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': 'sid=; Path=/; Max-Age=0' });
+      return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': `sid=${d.id}.${sign(d.id)}; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax${SEC}` }); }
+    if (p === '/auth/logout') return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
     if (p === '/api/meta') return send(res, 200, { cats: CATS, ranks: RANKS, me: u && { id: u.id, name: u.name, avatar: avatar(u), role: u.role, rank: RANKS[u.role], canUpload: canUpload(u.role) } });
     if (p === '/api/posts' && req.method === 'GET') {
       const cat = url.searchParams.get('cat'), q = (url.searchParams.get('q') || '').toLowerCase(), pg = Math.max(1, +url.searchParams.get('page') || 1);
