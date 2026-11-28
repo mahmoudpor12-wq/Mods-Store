@@ -37,7 +37,7 @@ http.createServer(async (req, res) => {
       db.users[d.id] = { ...(db.users[d.id] || {}), id: d.id, username: d.username, name: d.global_name || d.username, avatar: d.avatar }; save();
       return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': `sid=${d.id}.${sign(d.id)}; HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax${SEC}` }); }
     if (p === '/auth/logout') return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': 'sid=; HttpOnly; Path=/; Max-Age=0' });
-    if (p === '/api/meta') return send(res, 200, { cats: CATS, ranks: RANKS, me: u && { id: u.id, name: u.name, avatar: avatar(u), role: u.role, rank: RANKS[u.role], canUpload: canUpload(u.role) } });
+    if (p === '/api/meta') return send(res, 200, { invite: E.DISCORD_INVITE || '', cats: CATS, ranks: RANKS, me: u && { id: u.id, name: u.name, avatar: avatar(u), role: u.role, rank: RANKS[u.role], canUpload: canUpload(u.role) } });
     if (p === '/api/posts' && req.method === 'GET') {
       const cat = url.searchParams.get('cat'), q = (url.searchParams.get('q') || '').toLowerCase(), pg = Math.max(1, +url.searchParams.get('page') || 1);
       const list = db.posts.filter(x => (!cat || x.cat === cat) && (!q || (x.title + ' ' + x.desc).toLowerCase().includes(q))).sort((a, b) => b.at - a.at);
